@@ -1,0 +1,34 @@
+# HIMIKO AI HUB
+
+Aplicación Android nativa (Tauri 2) con núcleo Rust embebido (`crates/*`, API local en `127.0.0.1:8787`) e interfaz Next.js (14 pantallas).
+
+Documentación: `docs/INSTALACION.md`, `docs/INFORME.md`, `docs/LIMITACIONES.md`.
+
+## Instalar dependencias
+
+Requisitos: Node 22, pnpm, Rust estable, JDK 21, Android SDK (plataforma android-37) + NDK 27.0.12077973.
+
+```bash
+pnpm install
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+cargo test --workspace
+```
+
+## Abrir / ejecutar en desarrollo
+
+```bash
+pnpm dev
+```
+
+## Compilar el APK
+
+La forma recomendada es GitHub Actions: `docs/GITHUB_ACTIONS.md`.
+
+En local (Linux/macOS con Android SDK y NDK instalados):
+
+```bash
+export NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973 ANDROID_NDK_HOME=$NDK_HOME
+pnpm tauri android init --ci
+python3 scripts/patch_android_manifest.py      # permite tráfico solo hacia 127.0.0.1
+pnpm tauri android build --apk --debug --target aarch64
+```
