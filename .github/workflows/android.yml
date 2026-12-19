@@ -32,8 +32,8 @@ jobs:
       # AGP 9 exige JDK 17 o superior; se usa 21. Si `tauri android init` cambia de plantilla, el paso
       # "Comprobar versiones de la plantilla" falla de forma explícita.
       JAVA_VERSION: "21"
-      NDK_VERSION: "27.0.12077973"
-      ANDROID_PLATFORM: "android-37"
+      NDK_VERSION: "27.3.13750724"
+      ANDROID_PLATFORM: "android-37.0"
       ANDROID_API: "24"
       CARGO_TERM_COLOR: always
     steps:
@@ -135,7 +135,9 @@ jobs:
           echo "AGP:    $(grep -o 'com.android.tools.build:gradle:[0-9.]*' $G/build.gradle.kts | head -1)"
           CS=$(grep -oE 'compileSdk = [0-9]+' $G/app/build.gradle.kts | grep -oE '[0-9]+')
           echo "compileSdk: $CS (instalado: ${ANDROID_PLATFORM#android-})"
-          if [ "$CS" != "${ANDROID_PLATFORM#android-}" ]; then
+          EXPECTED_CS="${ANDROID_PLATFORM#android-}"
+          EXPECTED_CS="${EXPECTED_CS%%.*}"
+          if [ "$CS" != "$EXPECTED_CS" ]; then
             echo "::error::La plantilla usa compileSdk $CS pero el workflow instala $ANDROID_PLATFORM. Cambia ANDROID_PLATFORM a android-$CS."
             exit 1
           fi
