@@ -64,7 +64,10 @@ jobs:
           workspaces: |
             . -> target
             src-tauri -> target
-      - uses: android-actions/setup-android@v3 # instala cmdline-tools y acepta las licencias
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: platform-tools
 
       - name: Dependencias del sistema (OpenSSL del anfitrión y herramientas de compilación)
         run: |
