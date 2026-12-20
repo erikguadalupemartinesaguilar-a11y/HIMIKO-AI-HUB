@@ -5,7 +5,7 @@
 Requiere Rust estable. Los datos (SQLite, claves cifradas) quedan en `./data` (ignorado por Git).
 
 ## Obtener el APK de depuración con GitHub Actions
-Guía paso a paso en `docs/GITHUB_ACTIONS.md`. Resumen: sube el repositorio a GitHub (rama `main`), abre
+Guía paso a paso en `docs/GITHUB_ACTIONS.md`. Resumen: sube el repositorio a GitHub (rama `android-apk-build`), abre
 **Actions → Android APK → Run workflow** y descarga el artifact `himiko-ai-hub-debug-apk`.
 El APK de producción firmado es opcional: ver `docs/APK_PRODUCCION.md`.
 

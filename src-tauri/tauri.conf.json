@@ -6,7 +6,7 @@
   "build": {
     "frontendDist": "../out",
     "devUrl": "http://localhost:3000",
-    "beforeBuildCommand": "NEXT_PUBLIC_CORE_URL=http://127.0.0.1:8787 pnpm build:export"
+    "beforeBuildCommand": "pnpm build:export"
   },
   "app": {
     "windows": [],

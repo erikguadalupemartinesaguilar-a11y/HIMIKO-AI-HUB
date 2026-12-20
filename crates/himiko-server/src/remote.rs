@@ -19,6 +19,8 @@ fn token(st: &St) -> himiko_core::Result<String> {
 fn valid_repo(r: &str) -> bool {
     let ok = |s: &str| {
         !s.is_empty()
+            && s != "."
+            && s != ".."
             && s.chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
     };
@@ -237,4 +239,27 @@ pub fn routes() -> Router<St> {
         .route("/api/github/pr", post(pr))
         .route("/api/github/clone", post(clone_repo))
         .route("/api/projects/:id/git/remote/:op", post(sync))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{valid_ref, valid_repo};
+
+    #[test]
+    fn repo_names_are_strictly_validated() {
+        assert!(valid_repo("octocat/Hello-World.rs"));
+        for bad in [
+            "", "solo", "a/b/c", "../..", "./x", "a/..", "a b/c", "a/b c", "a/b?x=1", "a/b#",
+        ] {
+            assert!(!valid_repo(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn ref_names_cannot_inject_options_or_traverse() {
+        assert!(valid_ref("android-apk-build"));
+        for bad in ["", "-rf", "a..b", "a b", "a;b"] {
+            assert!(!valid_ref(bad), "{bad}");
+        }
+    }
 }

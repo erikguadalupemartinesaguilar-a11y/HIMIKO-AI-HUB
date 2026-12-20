@@ -67,6 +67,8 @@ pub fn generate_workflow(o: &WorkflowOptions) -> String {
         }
     }
     y.push_str("      - uses: gradle/actions/setup-gradle@v4\n");
+    // Un ZIP o ciertos checkouts no conservan el bit de ejecución de `gradlew`.
+    y.push_str("      - run: chmod +x gradlew\n");
     if o.run_tests {
         y.push_str("      - run: ./gradlew test\n");
     }
@@ -103,6 +105,13 @@ mod tests {
             ..Default::default()
         });
         assert!(y.contains("secrets.KEYSTORE_BASE64") && y.contains("assembleRelease"));
+    }
+
+    #[test]
+    fn gradlew_is_made_executable_before_use() {
+        let y = generate_workflow(&WorkflowOptions::default());
+        let chmod = y.find("chmod +x gradlew").unwrap();
+        assert!(chmod < y.find("./gradlew ").unwrap());
     }
 
     #[test]

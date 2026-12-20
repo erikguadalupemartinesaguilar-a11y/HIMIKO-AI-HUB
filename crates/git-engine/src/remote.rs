@@ -8,9 +8,28 @@ fn g<T>(r: std::result::Result<T, git2::Error>) -> Result<T> {
     r.map_err(|e| HimikoError::Invalid(format!("git remoto: {}", e.message())))
 }
 
+/// El token solo puede viajar hacia GitHub por HTTPS: un `origin` ajeno (p. ej. traído en un
+/// proyecto importado) o una redirección no deben poder recibirlo.
+fn token_allowed_for(url: &str) -> bool {
+    url.starts_with("https://github.com/")
+}
+
 fn callbacks<'a>(token: &'a str) -> RemoteCallbacks<'a> {
     let mut cb = RemoteCallbacks::new();
-    cb.credentials(move |_url, _user, allowed| {
+    let mut attempts = 0u8;
+    cb.credentials(move |url, _user, allowed| {
+        if !token_allowed_for(url) {
+            return Err(git2::Error::from_str(
+                "el token solo se envía a https://github.com",
+            ));
+        }
+        // libgit2 reintenta la autenticación indefinidamente si se rechaza: solo se ofrece una vez.
+        attempts += 1;
+        if attempts > 1 {
+            return Err(git2::Error::from_str(
+                "GitHub rechazó el token: vuelve a iniciar sesión",
+            ));
+        }
         if allowed.contains(CredentialType::USER_PASS_PLAINTEXT) {
             Cred::userpass_plaintext("x-access-token", token)
         } else {
@@ -105,6 +124,25 @@ mod tests {
     use super::*;
     use std::fs;
 
+    /// Lee un archivo normalizando `\r\n` → `\n`: en Windows `core.autocrlf` puede convertir el fin de línea.
+    fn read_norm(p: impl AsRef<Path>) -> String {
+        fs::read_to_string(p).unwrap().replace("\r\n", "\n")
+    }
+
+    #[test]
+    fn token_only_goes_to_github_https() {
+        assert!(token_allowed_for("https://github.com/o/r.git"));
+        for bad in [
+            "http://github.com/o/r.git",
+            "https://github.com.evil.example/o/r.git",
+            "https://evil.example/github.com/o/r.git",
+            "git@github.com:o/r.git",
+            "file:///tmp/r",
+        ] {
+            assert!(!token_allowed_for(bad), "{bad}");
+        }
+    }
+
     fn commit_all(repo: &Repository, msg: &str) -> git2::Oid {
         let sig = git2::Signature::now("t", "t@t.t").unwrap();
         let mut idx = repo.index().unwrap();
@@ -133,14 +171,14 @@ mod tests {
 
         let work_dir = base.path().join("work");
         clone(origin_dir.to_str().unwrap(), &work_dir, "").unwrap();
-        assert_eq!(fs::read_to_string(work_dir.join("a.txt")).unwrap(), "uno\n");
+        assert_eq!(read_norm(work_dir.join("a.txt")), "uno\n");
 
         fs::write(origin_dir.join("a.txt"), "dos\n").unwrap();
         commit_all(&origin, "c2");
         ensure_origin(&work_dir, origin_dir.to_str().unwrap()).unwrap();
         let br = head_branch(&Repository::open(&work_dir).unwrap());
         pull_ff_only(&work_dir, &br, "").unwrap();
-        assert_eq!(fs::read_to_string(work_dir.join("a.txt")).unwrap(), "dos\n");
+        assert_eq!(read_norm(work_dir.join("a.txt")), "dos\n");
     }
 
     /// Push real sobre el transporte local: lo empujado aparece en un clon nuevo.
@@ -160,7 +198,7 @@ mod tests {
 
         let work_dir = base.path().join("work");
         clone(origin_dir.to_str().unwrap(), &work_dir, "").unwrap();
-        assert_eq!(fs::read_to_string(work_dir.join("a.txt")).unwrap(), "uno\n");
+        assert_eq!(read_norm(work_dir.join("a.txt")), "uno\n");
 
         fs::write(work_dir.join("b.txt"), "nuevo\n").unwrap();
         let work = Repository::open(&work_dir).unwrap();
@@ -171,10 +209,7 @@ mod tests {
 
         let third_dir = base.path().join("third");
         clone(origin_dir.to_str().unwrap(), &third_dir, "").unwrap();
-        assert_eq!(
-            fs::read_to_string(third_dir.join("b.txt")).unwrap(),
-            "nuevo\n"
-        );
+        assert_eq!(read_norm(third_dir.join("b.txt")), "nuevo\n");
     }
 
     /// El pull solo avanza rápido: historiales divergentes se rechazan sin tocar nada.

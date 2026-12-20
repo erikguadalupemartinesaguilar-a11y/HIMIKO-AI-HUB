@@ -95,15 +95,32 @@ impl EncryptedFileStore {
     }
 
     fn read_map(&self) -> Result<BTreeMap<String, String>> {
+        // Solo un archivo inexistente equivale a "sin secretos". Cualquier otro fallo (permisos,
+        // E/S, JSON dañado) debe propagarse: si se tratara como "vacío", el siguiente `put`
+        // sobrescribiría y borraría todos los secretos guardados.
         match fs::read_to_string(&self.path) {
-            Ok(t) => serde_json::from_str(&t).map_err(|e| HimikoError::Security(e.to_string())),
-            Err(_) => Ok(BTreeMap::new()),
+            Ok(t) if t.trim().is_empty() => Ok(BTreeMap::new()),
+            Ok(t) => serde_json::from_str(&t)
+                .map_err(|e| HimikoError::Security(format!("almacén de secretos ilegible: {e}"))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(e) => Err(HimikoError::Security(format!(
+                "no se pudo leer el almacén de secretos: {e}"
+            ))),
         }
     }
 
     fn write_map(&self, m: &BTreeMap<String, String>) -> Result<()> {
-        let t = serde_json::to_string(m).map_err(|e| HimikoError::Security(e.to_string()))?;
-        fs::write(&self.path, t).map_err(|e| HimikoError::Security(e.to_string()))
+        let sec = |e: String| HimikoError::Security(e);
+        let t = serde_json::to_string(m).map_err(|e| sec(e.to_string()))?;
+        // Escritura atómica (temporal + renombrado): un corte a mitad no deja el almacén a medias.
+        let tmp = self.path.with_extension("json.tmp");
+        fs::write(&tmp, t).map_err(|e| sec(e.to_string()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+        }
+        fs::rename(&tmp, &self.path).map_err(|e| sec(e.to_string()))
     }
 }
 
@@ -242,5 +259,46 @@ mod master_key_tests {
         fs::write(&f, "v2:!!!no-es-base64").unwrap();
         assert!(load_or_create_master_key(&f).is_err());
         assert_eq!(fs::read_to_string(&f).unwrap(), "v2:!!!no-es-base64");
+    }
+}
+
+#[cfg(test)]
+mod store_robustness_tests {
+    use super::*;
+
+    #[test]
+    fn unreadable_store_is_never_overwritten() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.json");
+        fs::write(&p, "{esto no es json").unwrap();
+        let st = EncryptedFileStore::new(&p, [3u8; 32]);
+        assert!(st.put("r", "v").is_err());
+        assert!(st.get("r").is_err());
+        assert_eq!(fs::read_to_string(&p).unwrap(), "{esto no es json");
+    }
+
+    #[test]
+    fn write_is_atomic_and_leaves_no_temp_file() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.json");
+        let st = EncryptedFileStore::new(&p, [4u8; 32]);
+        st.put("a", "1").unwrap();
+        st.put("b", "2").unwrap();
+        assert!(!p.with_extension("json.tmp").exists());
+        assert_eq!(st.get("a").unwrap().as_deref(), Some("1"));
+        assert_eq!(st.get("b").unwrap().as_deref(), Some("2"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn secrets_file_is_private_to_the_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.json");
+        EncryptedFileStore::new(&p, [5u8; 32])
+            .put("a", "1")
+            .unwrap();
+        let mode = fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
     }
 }

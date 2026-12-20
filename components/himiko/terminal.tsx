@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { api, useApi } from '@/lib/api'
 import { Btn, Card, inputCls, NeedProject, Notice, Page, useAction, useProject } from './kit'
 
-type Out = { cmd: string; stdout: string; stderr: string; exit_code: number | null; timed_out: boolean }
+type Out = { cmd: string; stdout: string; stderr: string; exit_code: number | null; timed_out: boolean; cancelled?: boolean; truncated?: boolean }
 
 export function Terminal() {
   const { id } = useProject()
@@ -14,7 +14,7 @@ export function Terminal() {
   const act = useAction()
   if (!id) return <Page title="Terminal"><NeedProject /></Page>
   return (
-    <Page title="Terminal" subtitle="Sin shell: solo ejecutables permitidos, en la carpeta del proyecto, con límite de 120 s. Se rechazan ; | & > < ` $ y subcomandos.">
+    <Page title="Terminal" subtitle="Sin shell: echo, pwd, ls y cat van integrados; el resto son ejecutables permitidos, en la carpeta del proyecto, con límite de 120 s. Se rechazan ; | & > < ` $ y rutas fuera del proyecto.">
       <Card>
         <form className="flex gap-2" onSubmit={async (e) => {
           e.preventDefault()
@@ -35,7 +35,8 @@ export function Terminal() {
             <p className="text-accent">$ {o.cmd}</p>
             {o.stdout && <pre className="whitespace-pre-wrap">{o.stdout}</pre>}
             {o.stderr && <pre className="whitespace-pre-wrap text-destructive">{o.stderr}</pre>}
-            <p className="text-muted-foreground">{o.timed_out ? 'tiempo agotado' : `código de salida ${o.exit_code}`}</p>
+            {o.truncated && <p className="text-muted-foreground">(salida recortada: se muestra solo el primer megabyte)</p>}
+            <p className="text-muted-foreground">{o.cancelled ? 'cancelado' : o.timed_out ? 'tiempo agotado' : `código de salida ${o.exit_code ?? 'desconocido'}`}</p>
           </div>
         ))}
       </div>

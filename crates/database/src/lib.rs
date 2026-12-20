@@ -446,6 +446,17 @@ impl Database {
             .map(|_| ())
     }
 
+    /// Borra el mensaje indicado y todos los posteriores de la conversación (editar un mensaje).
+    pub fn truncate_from_message(&self, conversation_id: &str, message_id: &str) -> Result<()> {
+        self.conn
+            .execute(
+                "DELETE FROM messages WHERE conversation_id = ?1 AND rowid >= (SELECT rowid FROM messages WHERE id = ?2 AND conversation_id = ?1)",
+                params![conversation_id, message_id],
+            )
+            .map_err(db_err)
+            .map(|_| ())
+    }
+
     pub fn add_custom_provider(&self, p: &CustomProvider) -> Result<()> {
         self.conn
             .execute(
@@ -499,6 +510,21 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn truncate_from_message_deletes_that_message_and_the_following() {
+        let db = Database::open_in_memory().unwrap();
+        let c = db.create_conversation("t", None).unwrap();
+        db.add_message(&c.id, "user", "uno", None, None).unwrap();
+        db.add_message(&c.id, "assistant", "respuesta", None, None)
+            .unwrap();
+        db.add_message(&c.id, "user", "dos", None, None).unwrap();
+        let msgs = db.list_messages(&c.id).unwrap();
+        db.truncate_from_message(&c.id, &msgs[2].id).unwrap();
+        assert_eq!(db.list_messages(&c.id).unwrap().len(), 2);
+        db.truncate_from_message(&c.id, &msgs[0].id).unwrap();
+        assert!(db.list_messages(&c.id).unwrap().is_empty());
+    }
 
     #[test]
     fn migrates_to_latest() {

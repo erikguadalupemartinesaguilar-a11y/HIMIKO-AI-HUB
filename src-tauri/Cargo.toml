@@ -14,5 +14,5 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 himiko-server = { path = "../crates/himiko-server" }
 axum = "0.7"
-tokio = { version = "1", features = ["rt-multi-thread", "net"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
 uuid = { version = "1", features = ["v4"] }

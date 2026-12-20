@@ -76,3 +76,34 @@ async fn cors_solo_permite_la_interfaz_de_la_app() {
     let evil = preflight("http://evil.example").await.unwrap();
     assert!(evil.headers().get("access-control-allow-origin").is_none());
 }
+
+#[tokio::test]
+async fn cors_permite_put_para_guardar_archivos_desde_la_interfaz() {
+    // La interfaz guarda archivos con PUT desde otro origen que el núcleo (tauri.localhost →
+    // 127.0.0.1:8787): sin PUT en la preflight, el editor no podría guardar en la app.
+    let (base, _d) = serve(Some("t")).await;
+    let c = reqwest::Client::new();
+    let r = c
+        .request(
+            reqwest::Method::OPTIONS,
+            format!("{base}/api/projects/x/file"),
+        )
+        .header("Origin", "http://tauri.localhost")
+        .header("Access-Control-Request-Method", "PUT")
+        .header(
+            "Access-Control-Request-Headers",
+            "content-type,x-himiko-token",
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let methods = r
+        .headers()
+        .get("access-control-allow-methods")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(methods.contains("PUT"), "{methods}");
+}

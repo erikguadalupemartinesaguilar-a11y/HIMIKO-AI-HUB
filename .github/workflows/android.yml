@@ -4,7 +4,7 @@ name: Android APK
 # compila al lanzar el workflow a mano con "release = true".
 on:
   push:
-    branches: [main, v0/himiko-core-integration]
+    branches: [main]
   workflow_dispatch:
     inputs:
       release:
@@ -64,10 +64,7 @@ jobs:
           workspaces: |
             . -> target
             src-tauri -> target
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v4.0.4
-        with:
-          packages: platform-tools
+      - uses: android-actions/setup-android@v4.0.4 # instala cmdline-tools y acepta las licencias
 
       - name: Dependencias del sistema (OpenSSL del anfitrión y herramientas de compilación)
         run: |
@@ -134,10 +131,9 @@ jobs:
           echo "Gradle: $(grep distributionUrl $G/gradle/wrapper/gradle-wrapper.properties | sed 's/.*gradle-//; s/-bin.zip//')"
           echo "AGP:    $(grep -o 'com.android.tools.build:gradle:[0-9.]*' $G/build.gradle.kts | head -1)"
           CS=$(grep -oE 'compileSdk = [0-9]+' $G/app/build.gradle.kts | grep -oE '[0-9]+')
-          echo "compileSdk: $CS (instalado: ${ANDROID_PLATFORM#android-})"
-          EXPECTED_CS="${ANDROID_PLATFORM#android-}"
-          EXPECTED_CS="${EXPECTED_CS%%.*}"
-          if [ "$CS" != "$EXPECTED_CS" ]; then
+          WANT="${ANDROID_PLATFORM#android-}"; WANT="${WANT%.0}"
+          echo "compileSdk: $CS (instalado: $ANDROID_PLATFORM)"
+          if [ "$CS" != "$WANT" ]; then
             echo "::error::La plantilla usa compileSdk $CS pero el workflow instala $ANDROID_PLATFORM. Cambia ANDROID_PLATFORM a android-$CS."
             exit 1
           fi
@@ -166,6 +162,10 @@ jobs:
           unzip -tq "$APK"
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libhimiko_app_lib.so' \
             || { echo "::error::El APK no contiene libhimiko_app_lib.so (núcleo Rust). Contenido nativo:"; unzip -l "$APK" | grep '\.so' || true; exit 1; }
+          # Solo ARM64: ninguna otra ABI debe colarse en el paquete.
+          if unzip -l "$APK" | grep -E 'lib/[^/]+/[^/]+\.so' | grep -qv 'lib/arm64-v8a/'; then
+            echo "::error::El APK contiene bibliotecas nativas de otra ABI distinta de arm64-v8a:"; unzip -l "$APK" | grep '\.so'; exit 1
+          fi
           unzip -l "$APK" | grep -q 'classes.dex' || { echo "::error::El APK no contiene classes.dex"; exit 1; }
           "${BT}aapt2" dump badging "$APK" | tee logs/badging.txt | grep -E "^package:|sdkVersion|native-code" 
           grep -q "name='app.himiko.aihub'" logs/badging.txt || { echo "::error::El identificador del paquete no es app.himiko.aihub"; exit 1; }
@@ -186,7 +186,17 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Compilar y firmar APK de producción (solo si se pidió)
+      # La compilación NO recibe secretos: los scripts de build de las dependencias (Cargo, Gradle, npm)
+      # no deben poder leer el keystore. Los secretos solo existen en el paso de firma.
+      - name: Compilar APK de producción sin firmar (solo si se pidió)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release }}
+        run: |
+          pnpm tauri android build --apk --target aarch64 --ci 2>&1 | tee logs/tauri-android-build-release.log
+          UNSIGNED=$(find src-tauri/gen/android -path '*/outputs/apk/*' -name '*release-unsigned.apk' | head -n1)
+          [ -n "$UNSIGNED" ] || { echo "::error::No se generó el APK de producción sin firmar"; find src-tauri/gen/android -name '*.apk'; exit 1; }
+          echo "UNSIGNED_APK=$UNSIGNED" >> "$GITHUB_ENV"
+
+      - name: Alinear y firmar APK de producción (solo si se pidió)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.release }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -197,13 +207,11 @@ jobs:
           for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
             [ -n "${!v}" ] || { echo "::error::Falta el Secret $v (Settings → Secrets and variables → Actions). Ver docs/APK_PRODUCCION.md"; exit 1; }
           done
-          pnpm tauri android build --apk --target aarch64 --ci 2>&1 | tee logs/tauri-android-build-release.log
-          UNSIGNED=$(find src-tauri/gen/android -path '*/outputs/apk/*' -name '*release-unsigned.apk' | head -n1)
-          [ -n "$UNSIGNED" ] || { echo "::error::No se generó el APK de producción sin firmar"; find src-tauri/gen/android -name '*.apk'; exit 1; }
           BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)
+          mkdir -p dist
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
-          "${BT}zipalign" -f -p 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
+          trap 'rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/aligned.apk"' EXIT
+          "${BT}zipalign" -f -p 4 "$UNSIGNED_APK" "$RUNNER_TEMP/aligned.apk"
           "${BT}apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
             --out dist/himiko-ai-hub-release.apk "$RUNNER_TEMP/aligned.apk"

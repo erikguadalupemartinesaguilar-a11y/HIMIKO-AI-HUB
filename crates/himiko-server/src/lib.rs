@@ -475,6 +475,8 @@ struct ChatBody {
     message: String,
     /// Regenera: elimina la última respuesta y vuelve a pedirla.
     regenerate: Option<bool>,
+    /// Edita: borra este mensaje y los posteriores antes de añadir el texto nuevo.
+    edit_from: Option<String>,
 }
 
 fn ev(name: &str, data: Value) -> Event {
@@ -497,6 +499,9 @@ async fn chat(
                 b.project_id.as_deref(),
             )?,
         };
+        if let Some(mid) = &b.edit_from {
+            db.truncate_from_message(&conv.id, mid)?;
+        }
         if b.regenerate.unwrap_or(false) {
             db.delete_last_assistant_message(&conv.id)?;
         } else {
@@ -821,6 +826,7 @@ fn build_router(state: St, token: Option<String>) -> Router {
         .allow_methods([
             axum::http::Method::GET,
             axum::http::Method::POST,
+            axum::http::Method::PUT,
             axum::http::Method::PATCH,
             axum::http::Method::DELETE,
             axum::http::Method::OPTIONS,

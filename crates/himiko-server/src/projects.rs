@@ -362,7 +362,7 @@ async fn term(State(st): State<St>, Path(id): Path<String>, Json(b): Json<TermBo
     .await
     .map_err(|e| HimikoError::Invalid(e.to_string()))??;
     Ok(Json(
-        json!({"stdout":out.stdout,"stderr":out.stderr,"exit_code":out.exit_code,"timed_out":out.timed_out}),
+        json!({"stdout":out.stdout,"stderr":out.stderr,"exit_code":out.exit_code,"timed_out":out.timed_out,"cancelled":out.cancelled,"truncated":out.truncated}),
     ))
 }
 async fn term_info() -> Json<Value> {
@@ -420,7 +420,10 @@ pub fn routes() -> Router<St> {
         .route("/api/projects/:id/mkdir", post(mkdir))
         .route("/api/projects/:id/search", get(search))
         .route("/api/projects/:id/export", get(export))
-        .route("/api/projects/:id/import", post(import))
+        .route(
+            "/api/projects/:id/import",
+            post(import).layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024)),
+        )
         .route("/api/projects/:id/agent/propose", post(propose))
         .route("/api/projects/:id/agent/apply", post(apply))
         .route("/api/projects/:id/agent/undo", post(undo))

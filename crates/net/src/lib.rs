@@ -36,11 +36,21 @@ fn net_err(e: reqwest::Error) -> HimikoError {
     HimikoError::Network(e.without_url().to_string())
 }
 
+/// Tiempo máximo de una petición completa que no es streaming. Sin él, un servidor que acepta la
+/// conexión y no responde (habitual en redes móviles) dejaría la petición colgada para siempre.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+
 pub async fn send(c: &reqwest::Client, r: &HttpRequest) -> Result<Response> {
-    let resp = build(c, r)?.send().await.map_err(net_err)?;
-    let status = resp.status().as_u16();
-    let body = resp.text().await.map_err(net_err)?;
-    Ok(Response { status, body })
+    let req = build(c, r)?;
+    let fut = async {
+        let resp = req.send().await.map_err(net_err)?;
+        let status = resp.status().as_u16();
+        let body = resp.text().await.map_err(net_err)?;
+        Ok::<Response, HimikoError>(Response { status, body })
+    };
+    tokio::time::timeout(REQUEST_TIMEOUT, fut)
+        .await
+        .map_err(|_| HimikoError::Network("tiempo de espera agotado".into()))?
 }
 
 /// Devuelve error `Http` si el estado no es 2xx.

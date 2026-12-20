@@ -366,6 +366,47 @@ async fn project_files_agent_git_and_terminal() {
         )
         .await;
     assert_eq!(t["stdout"].as_str().unwrap().trim(), "hola");
+    // ls y cat son internos: funcionan igual en Windows, Linux y Android
+    let t = api
+        .json(
+            "POST",
+            &format!("/api/projects/{id}/terminal"),
+            Some(r#"{"command":"cat src/a.txt"}"#),
+        )
+        .await;
+    assert_eq!(t["stdout"].as_str().unwrap(), "uno\n");
+    let t = api
+        .json(
+            "POST",
+            &format!("/api/projects/{id}/terminal"),
+            Some(r#"{"command":"ls src"}"#),
+        )
+        .await;
+    assert!(t["stdout"].as_str().unwrap().contains("a.txt"));
+    for bad in [
+        r#"{"command":"cat ../x"}"#,
+        r#"{"command":"cat C:\\Windows\\win.ini"}"#,
+        r#"{"command":"ls ..\\.."}"#,
+    ] {
+        assert_eq!(
+            api.req("POST", &format!("/api/projects/{id}/terminal"), Some(bad))
+                .await
+                .0,
+            403,
+            "{bad}"
+        );
+    }
+    // una herramienta que falta no es un "404" de la ruta: es una petición inválida con mensaje claro
+    assert_eq!(
+        api.req(
+            "POST",
+            &format!("/api/projects/{id}/terminal"),
+            Some(r#"{"command":"./gradlew --version"}"#)
+        )
+        .await
+        .0,
+        400
+    );
     assert_eq!(
         api.req(
             "POST",

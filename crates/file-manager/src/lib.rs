@@ -40,8 +40,11 @@ impl Sandbox {
         }
         let full = self.root.join(p);
         // Comprueba el ancestro existente más cercano (por si hay un symlink fuera de la raíz).
+        // `symlink_metadata` no sigue enlaces: un enlace simbólico colgante que apunte fuera de la
+        // raíz cuenta como existente y su canonicalización falla (se rechaza) en vez de permitir
+        // que una escritura cree el destino fuera del proyecto.
         let mut probe = full.as_path();
-        while !probe.exists() {
+        while fs::symlink_metadata(probe).is_err() {
             probe = probe
                 .parent()
                 .ok_or_else(|| HimikoError::Security("ruta inválida".into()))?;
@@ -59,6 +62,11 @@ impl Sandbox {
     }
 
     pub fn write(&self, rel: &str, content: &str) -> Result<()> {
+        self.write_bytes(rel, content.as_bytes())
+    }
+
+    /// Escribe bytes arbitrarios (binarios: `.jar`, imágenes…) con las mismas garantías de ruta.
+    pub fn write_bytes(&self, rel: &str, content: &[u8]) -> Result<()> {
         let p = self.resolve(rel)?;
         if let Some(d) = p.parent() {
             io(fs::create_dir_all(d))?;
@@ -185,6 +193,17 @@ mod tests {
         let outside = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(outside.path(), d.path().join("link")).unwrap();
         assert!(s.write("link/evil.txt", "x").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_write_through_dangling_symlink() {
+        let (d, s) = sb();
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("no_existe.txt");
+        std::os::unix::fs::symlink(&target, d.path().join("colgante")).unwrap();
+        assert!(s.write("colgante", "x").is_err());
+        assert!(!target.exists());
     }
 
     #[test]

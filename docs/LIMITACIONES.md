@@ -1,6 +1,6 @@
 # Estado y limitaciones
 
-Última verificación: `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings` y
+Verificación anterior (otro entorno, ver `INFORME_FINAL.md` para la auditoría más reciente, que NO pudo compilar): `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings` y
 `cargo test --workspace` sin errores; `tsc --noEmit` y `next build` (exportación estática) sin errores;
 `cargo check`/`clippy` de `src-tauri` en Linux; `cargo check`/`clippy -p security --target aarch64-linux-android`.
 
@@ -19,7 +19,7 @@
 - Descarga de ZIP exportado: usa un enlace `blob:`; las WebView de Android no siempre gestionan descargas, puede requerir un plugin de guardado de archivos.
 
 ## Limitaciones propias de Android
-- **Terminal**: sin shell; solo comandos de una lista. `git`, `cargo`, `gradle`, `node`, `python3` no existen en Android: la pantalla los marca como no disponibles y Git se hace por la API (libgit2).
+- **Terminal**: sin shell; solo comandos de una lista. `echo`, `pwd`, `ls` y `cat` están implementados dentro de Rust (portables y confinados al proyecto). `git`, `cargo`, `gradle`, `node`, `python3` no existen en Android: la pantalla los marca como no disponibles (se buscan en el PATH, sin ejecutarlos) y Git se hace por la API (libgit2). `cargo`/`gradle`/`node`/`python3` ejecutan código del proyecto por naturaleza: la terminal evita la inyección de shell pero no es un sandbox del sistema operativo.
 - **APK Builder**: no se puede ejecutar Gradle/NDK en el teléfono. La alternativa real es generar el workflow de GitHub Actions y compilar en la nube.
 - Android 10+ restringe ejecutar binarios descargados y el acceso a almacenamiento externo: los proyectos viven en el almacenamiento privado de la app.
 
@@ -28,3 +28,11 @@
 - Resaltado de sintaxis en el editor (editor de texto simple).
 - Cambio automático de clave tras 429 en streaming.
 - Pruebas contra proveedores de IA reales (OpenAI, Anthropic, Gemini…) y GitHub OAuth/PR/Actions: sin credenciales; probado solo con un proveedor local simulado.
+
+## Renovación de la interfaz (chat y voz)
+
+- **Dictado por voz (micrófono): no garantizado en Android.** La interfaz usa la API web `SpeechRecognition`; el WebView de Android normalmente **no** la incluye. La aplicación lo detecta y lo explica en español (botón del micrófono atenuado, modo «Conversación por voz» bloqueado con un aviso). Alternativa que sí funciona: el micrófono del teclado de Android. Para un dictado nativo fiable hace falta un puente Kotlin con `SpeechRecognizer` (pendiente; no se puede validar sin compilar la app).
+- **Lectura en voz alta** usa `speechSynthesis` del WebView (motor de síntesis de Android). Depende de que el dispositivo tenga voces en español instaladas.
+- **Adjuntos:** solo documentos de texto y código (máx. 200 KB). Imágenes, PDF y Office **no** se procesan: el núcleo solo envía texto a los modelos.
+- **Editar mensajes** requiere el campo `edit_from` del núcleo Rust (añadido, sin compilar todavía).
+- Ninguna parte de esta renovación se ha ejecutado en un dispositivo.

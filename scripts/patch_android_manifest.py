@@ -36,10 +36,39 @@ if "networkSecurityConfig" not in text:
         sys.exit("::error::No se encontró <application> en AndroidManifest.xml (la plantilla de Tauri cambió).")
 # El atributo global habilitaría HTTP en claro hacia cualquier host: se elimina.
 text = re.sub(r'\s*android:usesCleartextTraffic="[^"]*"', "", text)
+# Sin copias de seguridad automáticas: `master.key` está protegida por una clave del Android Keystore
+# que NO se restaura en otro dispositivo; una copia restaurada dejaría los secretos irrecuperables
+# (y las claves API cifradas no deben salir del teléfono hacia la nube).
+text = re.sub(r'\s*android:allowBackup="[^"]*"', "", text)
+text, n = re.subn(r"<application\b", '<application android:allowBackup="false"', text, count=1)
+if n != 1:
+    sys.exit("::error::No se pudo fijar android:allowBackup en <application>.")
+# Voz: permiso de micrófono (se solicita en tiempo de ejecución al usar el dictado) y visibilidad del
+# servicio de reconocimiento de voz del sistema (Android 11+ exige declararlo en <queries>).
+if "android.permission.RECORD_AUDIO" not in text:
+    text, n = re.subn(
+        r"(<application\b)",
+        '<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    \\1',
+        text,
+        count=1,
+    )
+    if n != 1:
+        sys.exit("::error::No se pudo añadir el permiso RECORD_AUDIO.")
+if "android.speech.RecognitionService" not in text:
+    text, n = re.subn(
+        r"(<application\b)",
+        '<queries>\n        <intent><action android:name="android.speech.RecognitionService" /></intent>\n    </queries>\n    \\1',
+        text,
+        count=1,
+    )
+    if n != 1:
+        sys.exit("::error::No se pudo añadir <queries> para el reconocimiento de voz.")
 manifest.write_text(text, encoding="utf-8")
 
 final = manifest.read_text(encoding="utf-8")
 assert "networkSecurityConfig" in final and "usesCleartextTraffic" not in final
+assert 'android:allowBackup="false"' in final
 assert "android.permission.INTERNET" in final, "falta el permiso INTERNET"
+assert "android.permission.RECORD_AUDIO" in final, "falta el permiso RECORD_AUDIO"
 print("Manifiesto parcheado correctamente:")
 print(re.search(r"<application[^>]*>", final, re.S).group(0))

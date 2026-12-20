@@ -160,7 +160,9 @@ mod tests {
             "no debe sobrescribir cambios locales"
         );
         assert_eq!(
-            fs::read_to_string(d.path().join("a.txt")).unwrap(),
+            fs::read_to_string(d.path().join("a.txt"))
+                .unwrap()
+                .replace("\r\n", "\n"),
             "sucio\n"
         );
     }

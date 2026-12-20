@@ -18,8 +18,8 @@
    No subas el proyecto arrastrando archivos en la web: las carpetas que empiezan por punto (`.github`) suelen perderse.
 
 ## 2. Ejecutar el workflow
-- Al hacer `git push` a `main` se ejecuta solo.
-- A mano: pestaña **Actions** → **Android APK** (a la izquierda) → **Run workflow** → rama `main` → **Run workflow**.
+- Al hacer `git push` a la rama `android-apk-build` se ejecuta solo (el workflow no se dispara con otras ramas).
+- A mano: pestaña **Actions** → **Android APK** (a la izquierda) → **Run workflow** → rama `android-apk-build` → **Run workflow**.
   Deja `release` sin marcar (ese modo necesita Secrets de firma).
 - Si no aparece el botón: el archivo debe estar en la rama por defecto y las Actions deben estar habilitadas
   (Settings → Actions → General → *Allow all actions*).
